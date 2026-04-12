@@ -8,17 +8,6 @@ import { getRealtimeContext, isDateTimeQuery, getDateTimeAnswer } from '../utils
 // Developed by Ajit Kumar
 
 const CHAT_FUNCTION_NAME = "chat-completion";
-const CHAT_REQUEST_TIMEOUT_MS = 45000;
-const MAX_HISTORY_MESSAGES = 10;
-const FALLBACK_BOT_MESSAGE = "मुझे अभी जवाब देने में कठिनाई हो रही है। कृपया कुछ समय बाद पुनः प्रयास करें।";
-
-function cleanAIResponse(text: string): string {
-  if (!text) return "";
-  return text
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/<think>/gi, "")
-    .trim();
-}
 
 const getFunctionBaseUrls = () => {
   const configuredUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
@@ -39,109 +28,52 @@ const invokeChatCompletion = async (payload: {
   userId?: string;
   reasoningMode?: boolean;
 }) => {
-  const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "";
-  const resolveAccessToken = async (): Promise<string> => {
-    const { data: { session } } = await supabase.auth.getSession();
-    let token = session?.access_token || publishableKey;
-
-    const expiresAtMs = session?.expires_at ? session.expires_at * 1000 : 0;
-    const shouldRefresh = expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000;
-    if (shouldRefresh) {
-      const { data: refreshedData } = await supabase.auth.refreshSession();
-      token = refreshedData.session?.access_token || publishableKey;
-    }
-
-    if (!token) throw new Error("Missing API Key/Token");
-    return token;
-  };
-
-  const authToken = await resolveAccessToken();
+  const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const { data: { session } } = await supabase.auth.getSession();
+  const authToken = session?.access_token ?? publishableKey;
 
   let lastError: Error | null = null;
 
   for (const baseUrl of getFunctionBaseUrls()) {
-      const requestUrl = `${baseUrl}/functions/v1/${CHAT_FUNCTION_NAME}?t=${Date.now()}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), CHAT_REQUEST_TIMEOUT_MS);
-      try {
-        const response = await fetch(requestUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: publishableKey,
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
+    try {
+      const response = await fetch(`${baseUrl}/functions/v1/${CHAT_FUNCTION_NAME}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: publishableKey,
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
 
-        if (!response.ok) {
-          if ((response.status === 401 || response.status === 403) && authToken !== publishableKey) {
-            const { data: refreshedData } = await supabase.auth.refreshSession();
-            const refreshedToken = refreshedData.session?.access_token || publishableKey;
-
-            if (refreshedToken && refreshedToken !== authToken) {
-              const refreshedResponse = await fetch(requestUrl, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  apikey: publishableKey,
-                  Authorization: `Bearer ${refreshedToken}`,
-                },
-                body: JSON.stringify(payload),
-                signal: controller.signal,
-              });
-
-              if (refreshedResponse.ok) {
-                const refreshedContentType = refreshedResponse.headers.get('content-type') || '';
-                if (refreshedContentType.includes('text/event-stream') && refreshedResponse.body) {
-                  console.log(`✅ ${CHAT_FUNCTION_NAME} streaming via refreshed token: ${baseUrl}`);
-                  const fullText = await parseSSEStream(refreshedResponse.body);
-                  return { response: fullText, sources: [], webSearchUsed: false };
-                }
-
-                const refreshedText = await refreshedResponse.text();
-                const refreshedParsed = refreshedText ? JSON.parse(refreshedText) : {};
-                console.log(`✅ ${CHAT_FUNCTION_NAME} success via refreshed token: ${baseUrl}`);
-                return refreshedParsed;
-              }
-            }
-
-            console.warn(`⚠️ ${CHAT_FUNCTION_NAME} auth failed, retrying with publishable key`);
-            throw new Error("Session token unauthorized");
-          }
-          const errorText = await response.text();
-          let errorMsg = `Edge function error (${response.status})`;
-          try {
-            const parsed = JSON.parse(errorText);
-            errorMsg = parsed?.error || errorMsg;
-          } catch { errorMsg = errorText || errorMsg; }
-          throw new Error(errorMsg);
-        }
-
-        const contentType = response.headers.get('content-type') || '';
-
-        // Handle SSE streaming response
-        if (contentType.includes('text/event-stream') && response.body) {
-          console.log(`✅ ${CHAT_FUNCTION_NAME} streaming via: ${baseUrl}`);
-          const fullText = await parseSSEStream(response.body);
-          return { response: fullText, sources: [], webSearchUsed: false };
-        }
-
-        // Handle JSON response (fallback)
-        const responseText = await response.text();
-        const parsed = responseText ? JSON.parse(responseText) : {};
-        console.log(`✅ ${CHAT_FUNCTION_NAME} success via: ${baseUrl}`);
-        return parsed;
-      } catch (error: unknown) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw new Error("AI response timed out.");
-        }
-        lastError = error instanceof Error ? error : new Error("Unknown edge function error");
-        console.warn(`⚠️ ${CHAT_FUNCTION_NAME} failed via: ${baseUrl}`, lastError.message);
-      } finally {
-        clearTimeout(timer);
+      if (!response.ok) {
+        const errorText = await response.text();
+        let errorMsg = `Edge function error (${response.status})`;
+        try {
+          const parsed = JSON.parse(errorText);
+          errorMsg = parsed?.error || errorMsg;
+        } catch { errorMsg = errorText || errorMsg; }
+        throw new Error(errorMsg);
       }
+
+      const contentType = response.headers.get('content-type') || '';
+
+      // Handle SSE streaming response
+      if (contentType.includes('text/event-stream') && response.body) {
+        console.log(`✅ ${CHAT_FUNCTION_NAME} streaming via: ${baseUrl}`);
+        const fullText = await parseSSEStream(response.body);
+        return { response: fullText, sources: [], webSearchUsed: false };
+      }
+
+      // Handle JSON response (fallback)
+      const responseText = await response.text();
+      const parsed = responseText ? JSON.parse(responseText) : {};
+      console.log(`✅ ${CHAT_FUNCTION_NAME} success via: ${baseUrl}`);
+      return parsed;
+    } catch (error: any) {
+      lastError = error instanceof Error ? error : new Error("Unknown edge function error");
+      console.warn(`⚠️ ${CHAT_FUNCTION_NAME} failed via: ${baseUrl}`, lastError.message);
+    }
   }
 
   throw new Error(lastError?.message || "Edge function unreachable");
@@ -154,7 +86,7 @@ async function parseSSEStream(body: ReadableStream<Uint8Array>): Promise<string>
   let result = '';
   let buffer = '';
 
-  for (;;) {
+  while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
@@ -175,24 +107,6 @@ async function parseSSEStream(body: ReadableStream<Uint8Array>): Promise<string>
     }
   }
   return result;
-}
-
-
-export async function sendPushNotificationTool(params: {
-  user_id: string;
-  title: string;
-  message: string;
-  scheduled_time?: string;
-  recurrence?: 'once' | 'daily' | 'weekly' | 'monthly';
-  schedule_count?: number;
-}): Promise<void> {
-  const { error } = await supabase.functions.invoke('notification', {
-    body: { action: 'send', ...params },
-  });
-
-  if (error) {
-    throw new Error(error.message || 'Push notification भेजने में समस्या हुई।');
-  }
 }
 
 export interface WebSearchSource {
@@ -300,7 +214,7 @@ export async function generateResponseWithSearch(
         role: "system",
         content: `You are Study AI, created by Ajit Kumar. Smart, friendly AI teacher for Bihar Board and competitive exam students.\n\n${realtimeCtx.contextPrompt}${mindVaultContext}`
       },
-      ...history.slice(-MAX_HISTORY_MESSAGES).map((msg) => ({
+      ...history.slice(-30).map((msg) => ({
         role: msg.role,
         content: sanitizeForAI(msg.content),
       }))
@@ -320,29 +234,21 @@ export async function generateResponseWithSearch(
       toast.info('📐 Reasoning mode ON...', { duration: 2000 });
     }
 
-    let data: Awaited<ReturnType<typeof invokeChatCompletion>>;
-    try {
-      data = await invokeChatCompletion({
-        prompt: sanitizeForAI(prompt),
-        history: formattedHistory,
-        model,
-        forceWebSearch,
-        webSearchContext,
-        webSearchSources,
-        imageBase64,
-        userId,
-        reasoningMode,
-      });
-    } catch (error) {
-      if (error instanceof Error && error.message === "AI response timed out.") {
-        toast.error("सर्वर धीमा है, कृपया पुनः प्रयास करें।", { duration: 5000 });
-      }
-      throw error;
-    }
+    const data = await invokeChatCompletion({
+      prompt: sanitizeForAI(prompt),
+      history: formattedHistory,
+      model,
+      forceWebSearch,
+      webSearchContext,
+      webSearchSources,
+      imageBase64,
+      userId,
+      reasoningMode,
+    });
 
     if (data?.error) throw new Error(data.error);
 
-    const responseText = cleanAIResponse(data.response ?? "");
+    const responseText = data.response;
     if (!responseText) throw new Error("AI ने कोई जवाब नहीं दिया।");
 
     const sources = data.sources || webSearchSources;
@@ -357,8 +263,6 @@ export async function generateResponseWithSearch(
       toast.success(`📝 Notes तैयार हैं!`, { duration: 2000 });
     } else if (toolUsed === 'generate_quiz') {
       toast.success(`🎯 Quiz तैयार है!`, { duration: 2000 });
-    } else if (toolUsed === 'send_push_notification') {
-      toast.success(`🔔 Reminder set हो गया!`, { duration: 2000 });
     } else if (webSearchUsed) {
       toast.success(`🌐 वेब सर्च के साथ जवाब तैयार है`, { duration: 2000 });
     } else {
@@ -378,20 +282,10 @@ export async function generateResponseWithSearch(
     }
 
     return { text: finalResponseText, sources, webSearchUsed, toolUsed, imageUrl, thinking };
-  } catch (error: unknown) {
+  } catch (error: any) {
     console.error("❌ AI Request failed:", error);
-    const errorMessage = error instanceof Error ? error.message : "AI service से जवाब पाने में विफलता।";
-    if (errorMessage !== "AI response timed out.") {
-      toast.error(errorMessage, { duration: 5000 });
-    }
-    if (chatId) {
-      const chat = await chatDB.getChat(chatId);
-      const lastMessage = chat?.messages?.[chat.messages.length - 1];
-      if (lastMessage?.content !== FALLBACK_BOT_MESSAGE) {
-        await chatDB.addMessage(chatId, FALLBACK_BOT_MESSAGE, "bot");
-      }
-    }
-    return { text: FALLBACK_BOT_MESSAGE, sources: [], webSearchUsed: false };
+    toast.error(error.message || "AI service से जवाब पाने में विफलता।", { duration: 5000 });
+    throw error;
   }
 }
 

@@ -1,45 +1,11 @@
 
 import { supabase } from "@/integrations/supabase/client";
 
-interface ChatMessageListItem {
-  id: string;
-  text: string;
-  sender: string;
-  timestamp: number;
-  type: string;
-}
-
-interface UserChatListItem {
-  id: string;
-  name: string;
-  partnerId: string;
-  timestamp: number;
-  type: 'user';
-}
-
-interface LeaderboardItem {
-  id: string;
-  name: string;
-  points: number;
-  level: number;
-  photoURL: string | null;
-  rank: number;
-  streak: number;
-}
-
-interface PointsHistoryItem {
-  id: string;
-  type: string;
-  points: number;
-  description: string;
-  timestamp: string;
-}
-
 // Group details
 export async function getGroupDetails(groupId: string) {
   try {
     // For now, return basic group info from chat_messages table
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('chat_messages')
       .select('*')
       .eq('chat_id', groupId)
@@ -75,10 +41,9 @@ export async function getGroupDetails(groupId: string) {
 // Listen for messages (realtime)
 export function listenForMessages(
   chatId: string, 
-  _isGroup: boolean, 
-  callback: (messages: ChatMessageListItem[]) => void
+  isGroup: boolean, 
+  callback: (messages: any[]) => void
 ): () => void {
-  void _isGroup;
   // Initial fetch
   const fetchMessages = async () => {
     const { data, error } = await supabase
@@ -86,7 +51,6 @@ export function listenForMessages(
       .select('*')
       .eq('chat_id', chatId)
       .order('created_at', { ascending: true });
-    if (error) console.error('Error fetching messages:', error);
     
     if (data) {
       const formattedMessages = data.map(msg => ({
@@ -129,9 +93,8 @@ export async function sendMessage(
   chatId: string, 
   senderId: string, 
   text: string, 
-  _isGroup?: boolean
+  isGroup?: boolean
 ) {
-  void _isGroup;
   const { error } = await supabase
     .from('chat_messages')
     .insert({
@@ -149,12 +112,10 @@ export async function sendMessage(
 
 // Delete message
 export async function deleteMessage(
-  _chatId: string, 
+  chatId: string, 
   messageId: string, 
-  _isGroup?: boolean
+  isGroup?: boolean
 ) {
-  void _chatId;
-  void _isGroup;
   const { error } = await supabase
     .from('chat_messages')
     .delete()
@@ -168,12 +129,10 @@ export async function deleteMessage(
 
 // Toggle save message (mark as important)
 export async function toggleSaveMessage(
-  _chatId: string, 
+  chatId: string, 
   messageId: string, 
-  _isGroup?: boolean
+  isGroup?: boolean
 ): Promise<boolean> {
-  void _chatId;
-  void _isGroup;
   // For now, just return toggled state
   // This would need a saved_messages table for full implementation
   console.log('Toggle save message:', messageId);
@@ -221,7 +180,7 @@ export async function createChatGroup(
 }
 
 // Get user chats
-export async function getUserChats(userId: string): Promise<UserChatListItem[]> {
+export async function getUserChats(userId: string): Promise<any[]> {
   try {
     const { data, error } = await supabase
       .from('campus_chats')
@@ -245,15 +204,14 @@ export async function getUserChats(userId: string): Promise<UserChatListItem[]> 
 }
 
 // Get user groups
-export async function getUserGroups(_userId: string): Promise<unknown[]> {
-  void _userId;
+export async function getUserGroups(userId: string): Promise<any[]> {
   // For now, return empty array
   // This would need a groups table for full implementation
   return [];
 }
 
 // Get leaderboard data
-export async function getLeaderboardData(): Promise<LeaderboardItem[]> {
+export async function getLeaderboardData(): Promise<any[]> {
   try {
     const { data: profiles, error } = await supabase
       .from('profiles')
@@ -281,7 +239,7 @@ export async function getLeaderboardData(): Promise<LeaderboardItem[]> {
 // Observe leaderboard data
 export function observeLeaderboardData(
   limit: number,
-  callback: (data: LeaderboardItem[]) => void
+  callback: (data: any[]) => void
 ): () => void {
   // Initial fetch
   const fetchData = async () => {
@@ -313,7 +271,7 @@ export function observeLeaderboardData(
 }
 
 // Get user points history
-export async function getUserPointsHistory(userId: string): Promise<PointsHistoryItem[]> {
+export async function getUserPointsHistory(userId: string): Promise<any[]> {
   try {
     const { data, error } = await supabase
       .from('points_transactions')
@@ -385,11 +343,5 @@ export async function addPointsToUserDb(
 export async function logoutUser() {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
-  for (let i = localStorage.length - 1; i >= 0; i -= 1) {
-    const key = localStorage.key(i);
-    if (!key) continue;
-    if (key.includes('supabase.auth') || key.startsWith('sb-')) {
-      localStorage.removeItem(key);
-    }
-  }
+  localStorage.clear();
 }

@@ -23,25 +23,12 @@ export async function streamChatCompletion(
   signal?: AbortSignal
 ): Promise<void> {
   const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-  const resolveAccessToken = async (): Promise<string> => {
-    const { data: { session } } = await supabase.auth.getSession();
-    let token = session?.access_token || publishableKey;
-
-    const expiresAtMs = session?.expires_at ? session.expires_at * 1000 : 0;
-    const shouldRefresh = expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000;
-    if (shouldRefresh) {
-      const { data: refreshedData } = await supabase.auth.refreshSession();
-      token = refreshedData.session?.access_token || publishableKey;
-    }
-
-    if (!token) throw new Error("Missing API Key/Token");
-    return token;
-  };
+  const { data: { session } } = await supabase.auth.getSession();
+  const authToken = session?.access_token ?? publishableKey;
 
   const baseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
-  const requestUrl = `${baseUrl}/functions/v1/chat-completion?t=${Date.now()}`;
-  let authToken = await resolveAccessToken();
-  let resp = await fetch(requestUrl, {
+  
+  const resp = await fetch(`${baseUrl}/functions/v1/chat-completion`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -51,22 +38,6 @@ export async function streamChatCompletion(
     body: JSON.stringify(payload),
     signal,
   });
-
-  if (resp.status === 401 || resp.status === 403) {
-    const { data: refreshedData } = await supabase.auth.refreshSession();
-    authToken = refreshedData.session?.access_token ?? publishableKey;
-    if (!authToken) throw new Error("Missing API Key/Token");
-    resp = await fetch(requestUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: publishableKey,
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify(payload),
-      signal,
-    });
-  }
 
   if (!resp.ok) {
     const errText = await resp.text();
@@ -126,7 +97,7 @@ export async function streamChatCompletion(
     return null;
   };
 
-  for (;;) {
+  while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });

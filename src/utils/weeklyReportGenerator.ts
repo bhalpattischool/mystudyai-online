@@ -78,11 +78,11 @@ function filterActivitiesByRange(activities: DetailedActivityData[], start: Date
   });
 }
 
-export async function generateReport(
+export function generateReport(
   userId: string,
   type: 'weekly' | 'monthly' = 'weekly'
 ): WeeklyReportData {
-  const allActivities = await ComprehensiveActivityTracker.getUserActivities(userId);
+  const allActivities = ComprehensiveActivityTracker.getUserActivities(userId);
   const range = type === 'weekly' ? getWeekRange() : getMonthRange();
   const activities = filterActivitiesByRange(allActivities, range.start, range.end);
 

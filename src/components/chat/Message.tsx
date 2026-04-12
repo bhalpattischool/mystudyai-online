@@ -1,14 +1,14 @@
 
 import React from 'react';
 import { Message as MessageType } from "@/lib/db";
-import MessageBody, { cleanAIResponse } from '../message/MessageBody';
+import MessageBody from '../message/MessageBody';
 import MessageActions from '../message/MessageActions';
 import LongPressMenu from '../message/LongPressMenu';
 import { useMessageState } from '@/hooks/useMessageState';
+import { useMessageBookmark } from '@/hooks/useMessageBookmark';
 import { cn } from "@/lib/utils";
 import { toast } from 'sonner';
 import { downloadChatPdf, shareChatPdf } from '@/utils/generateChatPdf';
-import { useTTS } from '@/contexts/TTSContext';
 
 interface MessageProps {
   message: MessageType;
@@ -20,35 +20,23 @@ interface MessageProps {
 const Message: React.FC<MessageProps> = ({ message, onEdited, onDeleted, onEditImage }) => {
   const { 
     isEditing, editedContent, setEditedContent, isTyping, displayedContent,
-    isCopied, isLiked, isBookmarked,
-    handleCopy, handleDelete, handleSaveEdit, handleCancelEdit, handleLike
+    isCopied, isLiked, isBookmarked, setIsBookmarked, 
+    handleCopy, handleDelete, handleEdit, handleSaveEdit, handleCancelEdit, handleLike
   } = useMessageState(message, onEdited, onDeleted);
+  
+  const { handleBookmark } = useMessageBookmark(
+    message.chatId, 
+    message.id, 
+    !!message.bookmarked, 
+    onEdited,
+    setIsBookmarked
+  );
 
   const isUserMessage = message.role === "user";
   const hasQuizContent = message.content.includes('[QUIZ_DATA:');
-  const { togglePlayPause } = useTTS();
-  const contentElementId = `message-content-${message.id}`;
 
-  const handleSpeak = () => {
-    const speechText = cleanAIResponse(displayedContent || message.content).trim();
-    if (!speechText) {
-      toast.error('No text available for audio.');
-      return;
-    }
-    togglePlayPause(speechText);
-  };
-
-  const handleShareMessage = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ text: message.content });
-      } catch {
-        // User cancelled share; no toast needed.
-      }
-      return;
-    }
-    await navigator.clipboard.writeText(message.content);
-    toast.success('Message copied for sharing');
+  const handleDislike = () => {
+    toast.info('Feedback recorded');
   };
 
   const handleDownloadPdf = async () => {
@@ -74,44 +62,27 @@ const Message: React.FC<MessageProps> = ({ message, onEdited, onDeleted, onEditI
     }
   };
 
-  const handleSelectText = () => {
-    const target = document.getElementById(contentElementId);
-    if (!target) {
-      toast.error('Message text not found');
-      return;
-    }
-
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    toast.success('Text selected');
-  };
-
   const messageForMenu = {
     id: message.id,
     content: message.content,
     isUser: isUserMessage,
   };
 
-  const handleCopyForMenu = (_content: string) => {
+  const handleCopyForMenu = (content: string) => {
     handleCopy();
   };
 
-  const handleDeleteForMenu = (_id: string) => {
+  const handleDeleteForMenu = (id: string) => {
     handleDelete();
   };
 
-  const handleFeedbackForMenu = (_id: string, rating: 'like' | 'dislike') => {
+  const handleFeedbackForMenu = (id: string, rating: 'like' | 'dislike') => {
     if (rating === 'like') {
       handleLike();
     } else {
-      toast.info('Feedback recorded');
+      handleDislike();
     }
   };
-
-  const showAssistantActions = !isUserMessage && !isTyping && !isEditing && cleanAIResponse(displayedContent).trim().length > 0;
 
   return (
     <div 
@@ -141,11 +112,10 @@ const Message: React.FC<MessageProps> = ({ message, onEdited, onDeleted, onEditI
           displayedContent={displayedContent}
           onEditImage={!isUserMessage ? onEditImage : undefined}
           hasQuizContent={hasQuizContent}
-          contentElementId={contentElementId}
         />
       </LongPressMenu>
       
-      {showAssistantActions && (
+      {!isEditing && (
         <div className={cn(
           "max-w-[760px] mx-auto px-3 sm:px-4 md:px-8 mt-2",
           isUserMessage ? "text-right" : "text-left"
@@ -153,10 +123,15 @@ const Message: React.FC<MessageProps> = ({ message, onEdited, onDeleted, onEditI
           <MessageActions 
             isUserMessage={isUserMessage}
             isCopied={isCopied}
+            isLiked={isLiked}
+            isBookmarked={isBookmarked}
+            handleEdit={handleEdit}
             handleCopy={handleCopy}
-            handleSpeak={!isUserMessage ? handleSpeak : undefined}
-            handleShare={!isUserMessage ? handleShareMessage : undefined}
-            handleSelectText={!isUserMessage ? handleSelectText : undefined}
+            handleDelete={handleDelete}
+            handleLike={handleLike}
+            handleBookmark={handleBookmark}
+            handleDownloadPdf={!isUserMessage ? handleDownloadPdf : undefined}
+            handleSharePdf={!isUserMessage ? handleSharePdf : undefined}
           />
         </div>
       )}

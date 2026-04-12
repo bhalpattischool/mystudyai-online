@@ -1,56 +1,67 @@
-import { toast } from 'sonner';
-import { idbDelete, idbGet, idbSet, STORES } from '@/lib/storage/indexedDb';
 
-export const CHATS_STORE = 'chats';
-const APP_DATA_KEY = 'app_data_v1';
-const STORAGE_METADATA_KEY = 'studyai_storage_backend';
+import { toast } from "sonner";
 
-export type AppDataStore = Record<string, unknown>;
+export const CHATS_STORE = "chats";
+const STORAGE_KEY = "gemini-chat-data";
 
-export async function initDB(): Promise<void> {
-  try {
-    await idbGet<AppDataStore>(STORES.appData, APP_DATA_KEY);
-    localStorage.setItem(STORAGE_METADATA_KEY, 'indexeddb');
-  } catch (error) {
-    console.error('Storage error:', error);
-    toast.error('Failed to initialize storage');
-    throw new Error('Failed to initialize storage');
-  }
+export function initDB(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    try {
+      // Check if localStorage is available
+      if (typeof localStorage === 'undefined') {
+        throw new Error("localStorage is not available");
+      }
+      
+      // Initialize storage if needed
+      if (!localStorage.getItem(STORAGE_KEY)) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({}));
+      }
+      
+      resolve();
+    } catch (error) {
+      console.error("Storage error:", error);
+      toast.error("Failed to initialize storage");
+      reject(new Error("Failed to initialize storage"));
+    }
+  });
 }
 
-export async function getItem<T = unknown>(key: string): Promise<T | null> {
+export function getItem(key: string): any {
   try {
-    const data = (await idbGet<AppDataStore>(STORES.appData, APP_DATA_KEY)) ?? {};
-    return (data[key] as T | undefined) ?? null;
+    const data = localStorage.getItem(STORAGE_KEY);
+    if (!data) return null;
+    
+    const parsedData = JSON.parse(data);
+    return parsedData[key];
   } catch (error) {
-    console.error('Error reading from storage:', error);
-    toast.error('Failed to read data');
+    console.error("Error reading from storage:", error);
+    toast.error("Failed to read data");
     return null;
   }
 }
 
-export async function setItem(key: string, value: unknown): Promise<void> {
+export function setItem(key: string, value: any): void {
   try {
-    const data = (await idbGet<AppDataStore>(STORES.appData, APP_DATA_KEY)) ?? {};
-    data[key] = value;
-    await idbSet(STORES.appData, APP_DATA_KEY, data);
+    const data = localStorage.getItem(STORAGE_KEY) || "{}";
+    const parsedData = JSON.parse(data);
+    parsedData[key] = value;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(parsedData));
   } catch (error) {
-    console.error('Error writing to storage:', error);
-    toast.error('Failed to save data');
+    console.error("Error writing to storage:", error);
+    toast.error("Failed to save data");
   }
 }
 
-export async function removeItem(key: string): Promise<void> {
+export function removeItem(key: string): void {
   try {
-    const data = (await idbGet<AppDataStore>(STORES.appData, APP_DATA_KEY)) ?? {};
-    delete data[key];
-    await idbSet(STORES.appData, APP_DATA_KEY, data);
+    const data = localStorage.getItem(STORAGE_KEY);
+    if (!data) return;
+    
+    const parsedData = JSON.parse(data);
+    delete parsedData[key];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(parsedData));
   } catch (error) {
-    console.error('Error removing from storage:', error);
-    toast.error('Failed to delete data');
+    console.error("Error removing from storage:", error);
+    toast.error("Failed to delete data");
   }
-}
-
-export async function clearChatStorage(): Promise<void> {
-  await idbDelete(STORES.appData, APP_DATA_KEY);
 }

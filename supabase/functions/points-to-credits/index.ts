@@ -13,15 +13,6 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const authHeader = req.headers.get('authorization');
-    const userClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? '',
-      { global: { headers: authHeader ? { Authorization: authHeader } : {} } }
-    );
-    const { data: authData } = await userClient.auth.getUser();
-    const authenticatedUserId = authData.user?.id;
-
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
@@ -33,24 +24,9 @@ Deno.serve(async (req) => {
       }
     );
 
-    const { userId: requestedUserId, points } = await req.json();
-    const userId = requestedUserId || authenticatedUserId;
+    const { userId, points } = await req.json();
 
-    if (!userId) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    if (requestedUserId && authenticatedUserId && requestedUserId !== authenticatedUserId) {
-      return new Response(
-        JSON.stringify({ error: 'Forbidden: userId mismatch' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    if (!points || points < 5000) {
+    if (!userId || !points || points < 5000) {
       return new Response(
         JSON.stringify({ error: 'Minimum 5000 points required for conversion' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

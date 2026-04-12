@@ -1,9 +1,8 @@
 
 import { supabase } from "@/integrations/supabase/client";
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Chat, SupaChatMessage, Message } from "./types";
+import { SupaChatMessage, Message } from "./types";
 import { getChat, saveChat } from "./chat-operations";
-import { buildChatMediaPath } from "./media-path";
 
 const supabaseAny = supabase as unknown as SupabaseClient<any>;
 
@@ -49,9 +48,9 @@ export async function sendTextMessage(groupId: string, senderId: string, text: s
 
 export async function sendImageMessage(groupId: string, senderId: string, file: File) {
   try {
-    const fileName = buildChatMediaPath(senderId, groupId, file.name, "group_messages");
+    const fileName = `${groupId}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9-.]/g, '_')}`;
     
-    const { error: uploadError } = await supabase.storage
+    const { data: uploadData, error: uploadError } = await supabase.storage
       .from("chat_media")
       .upload(fileName, file);
 
@@ -79,31 +78,20 @@ export async function sendImageMessage(groupId: string, senderId: string, file: 
 // Enhanced message operations for local storage
 export async function addMessage(chatId: string, content: string, role: "user" | "bot"): Promise<Message> {
   try {
-    let resolvedChatId = chatId;
-
     // Create new message object
-    // Get current chat
-    let chat = await getChat(chatId);
-    if (!chat) {
-      const timestamp = Date.now();
-      resolvedChatId = crypto.randomUUID();
-      const recoveredChat: Chat = {
-        id: resolvedChatId,
-        title: "New Chat",
-        timestamp,
-        messages: [],
-      };
-      await saveChat(recoveredChat);
-      chat = recoveredChat;
-    }
-
     const message: Message = {
       id: crypto.randomUUID(),
-      chatId: resolvedChatId,
+      chatId,
       content,
       role,
       timestamp: Date.now(),
     };
+  
+    // Get current chat
+    const chat = await getChat(chatId);
+    if (!chat) {
+      throw new Error(`Chat with ID ${chatId} not found`);
+    }
   
     // Add message to chat
     chat.messages = chat.messages || [];

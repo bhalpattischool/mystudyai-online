@@ -66,9 +66,8 @@ const CampusTalkAccount: React.FC = () => {
 
       toast.success('नाम अपडेट हो गया! ✅');
       setEditing(false);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : '';
-      toast.error('नाम अपडेट करने में समस्या: ' + message);
+    } catch (err: any) {
+      toast.error('नाम अपडेट करने में समस्या: ' + (err?.message || ''));
     } finally {
       setSaving(false);
     }

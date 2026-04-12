@@ -1,9 +1,9 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { BookOpen, Target, BarChart, Clock, Trophy } from 'lucide-react';
+import { BookOpen, Target, BarChart, Clock, Award, Trophy } from 'lucide-react';
 import { 
   PieChart, 
   Pie, 
@@ -15,10 +15,9 @@ import {
   YAxis,
   Tooltip
 } from 'recharts';
-import { supabase } from '@/integrations/supabase/client';
 
 interface StudentLearningProgressProps {
-  currentUser: { uid: string } | null;
+  currentUser: any;
 }
 
 interface SubjectProgress {
@@ -36,45 +35,6 @@ interface WeeklyActivity {
   studyTime: number;
   quizzes: number;
 }
-
-interface PointsHistoryItem {
-  timestamp?: string;
-  type?: string;
-  points?: number;
-  description?: string;
-}
-
-interface ChatMessageItem {
-  sender?: string;
-  content?: string;
-}
-
-interface ChatHistoryItem {
-  messages?: ChatMessageItem[];
-}
-
-interface StudySessionItem {
-  duration?: number;
-  date?: string;
-  timestamp?: string;
-}
-
-interface QuizResultItem {
-  subject?: string;
-  topic?: string;
-  totalQuestions?: number;
-  correctAnswers?: number;
-}
-
-const parseStoredArray = <T,>(value: string | null): T[] => {
-  if (!value) return [];
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-};
 
 const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ currentUser }) => {
   const [loading, setLoading] = useState(true);
@@ -101,6 +61,12 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
     'अन्य विषय': ['other', 'अन्य', 'general', 'सामान्य']
   };
   
+  useEffect(() => {
+    if (currentUser) {
+      loadRealProgressData();
+    }
+  }, [currentUser]);
+
   const analyzeMessageContent = (message: string): string => {
     const lowerMessage = message.toLowerCase();
     
@@ -113,13 +79,61 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
     return 'अन्य विषय';
   };
 
-  const calculateSubjectProgress = (
-    pointsHistory: PointsHistoryItem[],
-    chatHistory: ChatHistoryItem[],
-    quizResults: QuizResultItem[],
-  ) => {
+  const loadRealProgressData = async () => {
+    if (!currentUser) return;
+    
+    setLoading(true);
+    try {
+      console.log('Loading real student progress data...');
+      
+      // Get all user data from localStorage
+      const pointsHistory = JSON.parse(localStorage.getItem(`${currentUser.uid}_points_history`) || '[]');
+      const chatHistory = JSON.parse(localStorage.getItem(`teacher_chats_${currentUser.uid}`) || '[]');
+      const studySessions = JSON.parse(localStorage.getItem(`${currentUser.uid}_study_sessions`) || '[]');
+      const quizResults = JSON.parse(localStorage.getItem(`${currentUser.uid}_quiz_results`) || '[]');
+      
+      // Calculate subject-wise progress
+      const subjectStats = calculateSubjectProgress(pointsHistory, chatHistory, quizResults);
+      
+      // Calculate weekly activity
+      const weeklyStats = calculateWeeklyActivity(pointsHistory, studySessions);
+      
+      // Calculate total study time
+      const totalTime = studySessions.reduce((total: number, session: any) => {
+        return total + (session.duration || 0);
+      }, 0);
+      
+      // Count real achievements
+      const realAchievements = pointsHistory.filter((item: any) => 
+        ['achievement', 'quiz', 'streak', 'goal_completed'].includes(item.type)
+      ).length;
+      
+      setSubjectProgress(subjectStats);
+      setWeeklyActivity(weeklyStats);
+      setTotalStudyTime(Math.floor(totalTime / 60)); // Convert to minutes
+      setAchievements(realAchievements);
+      
+      console.log('Real progress data loaded:', {
+        subjects: subjectStats.length,
+        achievements: realAchievements,
+        studyTime: totalTime
+      });
+      
+    } catch (error) {
+      console.error('Error loading real progress data:', error);
+      // Fallback to show empty state rather than fake data
+      setSubjectProgress([]);
+      setWeeklyActivity([]);
+      setAchievements(0);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const calculateSubjectProgress = (pointsHistory: any[], chatHistory: any[], quizResults: any[]) => {
     const subjectData: { [key: string]: SubjectProgress } = {};
     
+    // Initialize subjects
     Object.keys(subjectKeywords).forEach((subject, index) => {
       subjectData[subject] = {
         name: subject,
@@ -131,13 +145,16 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
       };
     });
     
-    chatHistory.forEach((chat) => {
+    // Analyze chat messages for subject engagement
+    chatHistory.forEach((chat: any) => {
       if (chat.messages) {
-        chat.messages.forEach((message) => {
+        chat.messages.forEach((message: any) => {
           if (message.sender === 'user') {
-            const subject = analyzeMessageContent(message.content || '');
+            const subject = analyzeMessageContent(message.content);
             subjectData[subject].totalQuestions += 1;
-            if ((message.content || '').length > 50) {
+            
+            // Simple heuristic: if user asks detailed questions, consider it engagement
+            if (message.content.length > 50) {
               subjectData[subject].correctAnswers += 1;
             }
           }
@@ -145,7 +162,8 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
       }
     });
     
-    quizResults.forEach((quiz) => {
+    // Analyze quiz results
+    quizResults.forEach((quiz: any) => {
       const subject = quiz.subject || analyzeMessageContent(quiz.topic || '');
       if (subjectData[subject]) {
         subjectData[subject].totalQuestions += quiz.totalQuestions || 0;
@@ -153,13 +171,15 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
       }
     });
     
-    pointsHistory.forEach((item) => {
+    // Analyze points history for subject-specific activities
+    pointsHistory.forEach((item: any) => {
       if (item.description) {
         const subject = analyzeMessageContent(item.description);
         subjectData[subject].studyTime += item.points || 0;
       }
     });
     
+    // Calculate progress percentages
     return Object.values(subjectData)
       .filter(subject => subject.totalQuestions > 0 || subject.studyTime > 0)
       .map(subject => ({
@@ -170,7 +190,7 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
       }));
   };
 
-  const calculateWeeklyActivity = (pointsHistory: PointsHistoryItem[], studySessions: StudySessionItem[]) => {
+  const calculateWeeklyActivity = (pointsHistory: any[], studySessions: any[]) => {
     const days = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'];
     const weeklyData: { [key: string]: WeeklyActivity } = {};
     
@@ -183,7 +203,7 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
     const weekStart = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));
     
     // Aggregate points from last 7 days
-    pointsHistory.forEach((item) => {
+    pointsHistory.forEach((item: any) => {
       const itemDate = new Date(item.timestamp);
       if (itemDate >= weekStart) {
         const dayIndex = itemDate.getDay();
@@ -197,7 +217,7 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
     });
     
     // Aggregate study time from last 7 days
-    studySessions.forEach((session) => {
+    studySessions.forEach((session: any) => {
       const sessionDate = new Date(session.date || session.timestamp);
       if (sessionDate >= weekStart) {
         const dayIndex = sessionDate.getDay();
@@ -208,60 +228,7 @@ const StudentLearningProgress: React.FC<StudentLearningProgressProps> = ({ curre
     
     return Object.values(weeklyData);
   };
-
-  useEffect(() => {
-    if (!currentUser) return;
-    setLoading(true);
-    const loadProgress = async () => {
-      try {
-        const pointsHistory = parseStoredArray<PointsHistoryItem>(localStorage.getItem(`${currentUser.uid}_points_history`));
-        const studySessions = parseStoredArray<StudySessionItem>(localStorage.getItem(`${currentUser.uid}_study_sessions`));
-        const quizResults = parseStoredArray<QuizResultItem>(localStorage.getItem(`${currentUser.uid}_quiz_results`));
-
-        const { data: conversations, error: conversationsError } = await supabase
-          .from('conversations')
-          .select('id')
-          .eq('user_id', currentUser.uid);
-
-        if (conversationsError) throw conversationsError;
-
-        const conversationIds = (conversations ?? []).map((conversation) => conversation.id);
-        let chatHistory: ChatHistoryItem[] = [];
-
-        if (conversationIds.length > 0) {
-          const { data: messagesData, error: messagesError } = await supabase
-            .from('chat_messages')
-            .select('chat_id, message_type, text_content')
-            .in('chat_id', conversationIds)
-            .order('created_at', { ascending: true });
-
-          if (messagesError) throw messagesError;
-
-          const grouped = new Map<string, ChatMessageItem[]>();
-          (messagesData ?? []).forEach((message) => {
-            const list = grouped.get(message.chat_id) ?? [];
-            const sender = message.message_type === 'bot' ? 'bot' : 'user';
-            list.push({ sender, content: message.text_content || '' });
-            grouped.set(message.chat_id, list);
-          });
-
-          chatHistory = Array.from(grouped.values()).map((messages) => ({ messages }));
-        }
-
-        setSubjectProgress(calculateSubjectProgress(pointsHistory, chatHistory, quizResults));
-        setWeeklyActivity(calculateWeeklyActivity(pointsHistory, studySessions));
-        setTotalStudyTime(Math.floor(studySessions.reduce((t, s) => t + (s.duration || 0), 0) / 60));
-        setAchievements(pointsHistory.filter(i => ['achievement','quiz','streak','goal_completed'].includes(i.type || '')).length);
-      } catch (error) {
-        console.error('Error loading progress:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void loadProgress();
-  }, [currentUser]);
-
+  
   const calculateOverallProgress = () => {
     if (subjectProgress.length === 0) return 0;
     const totalProgress = subjectProgress.reduce((sum, subject) => sum + subject.progress, 0);

@@ -4,8 +4,7 @@ import { useEffect } from 'react';
 interface UseHomeEffectsProps {
   authLoading: boolean;
   isLoading: boolean;
-  location: { state?: { activeChatId?: string } | null };
-  currentUser: { uid?: string } | null;
+  location: any;
   initializeChat: () => void;
   handleNavigationState: () => void;
 }
@@ -14,19 +13,18 @@ export const useHomeEffects = ({
   authLoading,
   isLoading,
   location,
-  currentUser,
   initializeChat,
   handleNavigationState
 }: UseHomeEffectsProps) => {
   useEffect(() => {
-    if (!authLoading && currentUser) {
+    if (!authLoading) {
       initializeChat();
     }
-  }, [authLoading, currentUser, initializeChat]);
+  }, [authLoading]);
 
   useEffect(() => {
-    if (!isLoading && currentUser && location.state?.activeChatId) {
+    if (!isLoading && location.state?.activeChatId) {
       handleNavigationState();
     }
-  }, [location.state, isLoading, currentUser, handleNavigationState]);
+  }, [location.state, isLoading]);
 };

@@ -11,22 +11,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
-type TavilyResult = {
-  title: string;
-  url: string;
-  content?: string;
-  published_date?: string;
-  score?: number;
-};
-
-type TavilySearchResponse = {
-  results?: TavilyResult[];
-  answer?: string;
-};
-
-type ChatHistoryItem = { role: string; content: string };
-type ChatCompletionResponse = { choices?: Array<{ message?: { content?: string } }> };
-
 // ─── Tavily Key Pool (Round-Robin) ──────────────────────────
 function getTavilyApiKeys(): string[] {
   const keys: string[] = [];
@@ -52,7 +36,7 @@ async function searchTavily(
   keys: string[],
   depth: 'basic' | 'advanced' = 'advanced',
   maxResults = 8
-): Promise<{ results: TavilyResult[]; answer?: string }> {
+): Promise<{ results: any[]; answer?: string }> {
   for (let attempt = 0; attempt < keys.length; attempt++) {
     const apiKey = getNextTavilyKey(keys);
     try {
@@ -71,11 +55,7 @@ async function searchTavily(
 
       if (response.status === 429 || response.status === 403) {
         console.warn(`⚠️ Tavily key rate limited, rotating...`);
-        try {
-          await response.text();
-        } catch (readErr: unknown) {
-          console.warn('Failed reading Tavily rate-limit body', readErr);
-        }
+        try { await response.text(); } catch {}
         continue;
       }
 
@@ -85,9 +65,9 @@ async function searchTavily(
         throw new Error(`Tavily failed: ${response.status}`);
       }
 
-      const data = await response.json() as TavilySearchResponse;
+      const data = await response.json();
       return {
-        results: (data.results || []).map((r) => ({
+        results: (data.results || []).map((r: any) => ({
           title: r.title,
           url: r.url,
           content: r.content?.substring(0, 800),
@@ -96,50 +76,11 @@ async function searchTavily(
         })),
         answer: data.answer,
       };
-    } catch (e: unknown) {
+    } catch (e) {
       if (attempt === keys.length - 1) throw e;
     }
   }
   throw new Error('All Tavily keys exhausted');
-}
-
-
-async function sendOneSignalNotification(params: {
-  userId: string;
-  title: string;
-  message: string;
-  scheduledTime?: string;
-}): Promise<void> {
-  const appId = Deno.env.get('ONESIGNAL_APP_ID');
-  const restApiKey = Deno.env.get('ONESIGNAL_REST_API_KEY');
-  if (!appId || !restApiKey) {
-    console.warn('OneSignal keys missing. Skipping push notification.');
-    return;
-  }
-
-  const payload: Record<string, unknown> = {
-    app_id: appId,
-    include_aliases: { external_id: [params.userId] },
-    target_channel: 'push',
-    headings: { en: params.title, hi: params.title },
-    contents: { en: params.message, hi: params.message },
-  };
-
-  if (params.scheduledTime) payload.send_after = params.scheduledTime;
-
-  const response = await fetch('https://api.onesignal.com/notifications', {
-    method: 'POST',
-    headers: {
-      Authorization: `Key ${restApiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OneSignal push failed: ${response.status} ${errorText}`);
-  }
 }
 
 // Generate search sub-queries for multi-angle research
@@ -158,12 +99,7 @@ serve(async (req) => {
   }
 
   try {
-    const { topic, history = [], user_id, notify_on_complete = false } = await req.json() as {
-      topic?: string;
-      history?: ChatHistoryItem[];
-      user_id?: string;
-      notify_on_complete?: boolean;
-    };
+    const { topic, history = [] } = await req.json();
 
     if (!topic || typeof topic !== 'string') {
       return new Response(
@@ -188,7 +124,7 @@ serve(async (req) => {
 
     // Aggregate all unique results
     const seenUrls = new Set<string>();
-    const allResults: TavilyResult[] = [];
+    const allResults: any[] = [];
     const allSources: { title: string; url: string }[] = [];
 
     for (const result of searchResults) {
@@ -245,7 +181,7 @@ Format with clear markdown headings. Cite sources inline. Make it educational, i
 
     const messages = [
       { role: 'system', content: systemPrompt },
-      ...history.map((msg) => ({
+      ...history.map((msg: any) => ({
         role: msg.role === 'user' ? 'user' : 'assistant',
         content: msg.content,
       })),
@@ -270,11 +206,7 @@ Format with clear markdown headings. Cite sources inline. Make it educational, i
     // Fallback to flash if pro fails
     if (!aiResponse.ok) {
       console.warn(`⚠️ Gemini Pro failed (${aiResponse.status}), falling back to flash...`);
-      try {
-        await aiResponse.text();
-      } catch (readErr: unknown) {
-        console.warn('Failed reading AI fallback response body', readErr);
-      }
+      try { await aiResponse.text(); } catch {}
       
       aiResponse = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
         method: 'POST',
@@ -296,23 +228,10 @@ Format with clear markdown headings. Cite sources inline. Make it educational, i
       throw new Error(`AI synthesis failed: ${aiResponse.status} — ${errText}`);
     }
 
-    const aiData = await aiResponse.json() as ChatCompletionResponse;
+    const aiData = await aiResponse.json();
     const responseText = aiData.choices?.[0]?.message?.content || 'Deep analysis could not be generated.';
 
     console.log(`✅ Deep Thinking complete — ${responseText.length} chars, ${allSources.length} sources`);
-
-    if (notify_on_complete && user_id) {
-      try {
-        await sendOneSignalNotification({
-          userId: user_id,
-          title: 'Deep Thinking Complete ✅',
-          message: `"${topic.substring(0, 60)}" पर आपका deep analysis तैयार है।`,
-        });
-      } catch (notifyError: unknown) {
-        const notifyMessage = notifyError instanceof Error ? notifyError.message : String(notifyError);
-        console.error('Deep Thinking push notify failed:', notifyMessage);
-      }
-    }
 
     return new Response(
       JSON.stringify({
@@ -324,11 +243,10 @@ Format with clear markdown headings. Cite sources inline. Make it educational, i
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
-  } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown deep thinking error';
-    console.error('Deep Thinking error:', errorMessage);
+  } catch (error: any) {
+    console.error('Deep Thinking error:', error.message);
     return new Response(
-      JSON.stringify({ error: errorMessage, success: false }),
+      JSON.stringify({ error: error.message, success: false }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

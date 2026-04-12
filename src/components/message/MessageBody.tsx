@@ -18,16 +18,6 @@ interface MessageBodyProps {
   onEditImage?: (imageUrl: string, originalPrompt: string) => void;
   onQuizComplete?: (result: { score: number; total: number; topic: string; skipped: boolean }) => void;
   hasQuizContent?: boolean;
-  contentElementId?: string;
-}
-
-export function cleanAIResponse(text: string): string {
-  if (!text) return '';
-
-  return text
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<think>/gi, '')
-    .trim();
 }
 
 // Parse thinking block from content
@@ -126,7 +116,6 @@ const MessageBody: React.FC<MessageBodyProps> = ({
   displayedContent,
   onEditImage,
   onQuizComplete,
-  contentElementId,
 }) => {
   const [imageModalOpen, setImageModalOpen] = useState(false);
 
@@ -173,8 +162,7 @@ const MessageBody: React.FC<MessageBodyProps> = ({
   }
 
   // ── AI Message — parse image, thinking, quiz ──
-  const cleanedBotContent = cleanAIResponse(displayedContent);
-  const { imageUrl: botImageUrl, rest: afterImage } = parseImage(cleanedBotContent);
+  const { imageUrl: botImageUrl, rest: afterImage } = parseImage(displayedContent);
   const { thinking, rest: afterThinking } = parseThinking(afterImage);
   const { quizData, rest: botTextContent } = parseQuizData(afterThinking);
 
@@ -232,7 +220,7 @@ const MessageBody: React.FC<MessageBodyProps> = ({
         
         {/* Text bubble */}
         {(botTextContent || isEditing) && !quizData && (
-          <div id={contentElementId} className={cn("bg-muted text-foreground", "px-4 py-3 rounded-2xl select-text")}>
+          <div className={cn("bg-muted text-foreground", "px-4 py-3 rounded-2xl")}>
             {isEditing ? (
               <MessageEditor editedContent={editedContent} setEditedContent={setEditedContent} handleSaveEdit={handleSaveEdit} handleCancelEdit={handleCancelEdit} />
             ) : (

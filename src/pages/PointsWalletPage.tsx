@@ -8,7 +8,6 @@ import PointsWallet from '@/components/student/PointsWallet';
 import PointsSystemDialog from '@/components/dialogs/PointsSystemDialog';
 import { motion } from 'framer-motion';
 import { supabase } from '@/integrations/supabase/client';
-import { safeInvokeWithAuthRetry } from '@/lib/auth/sessionRecovery';
 
 const PointsWalletPage = () => {
   const { currentUser, isLoading } = useAuth();
@@ -43,17 +42,16 @@ const PointsWalletPage = () => {
 
   const fetchPointsFromServer = async () => {
     try {
-      const { data, error } = await safeInvokeWithAuthRetry(
-        (body) => supabase.functions.invoke('points-balance', { body }),
-        { userId: currentUser?.uid }
-      );
+      const { data, error } = await supabase.functions.invoke('points-balance', {
+        body: { userId: currentUser?.uid }
+      });
       
       if (error) {
         console.error('Error fetching points:', error);
-        if (error.status === 401 || error.status === 403) {
-          window.setTimeout(() => {
-            void fetchPointsFromServer();
-          }, 1000);
+        // Fallback to localStorage
+        const savedPoints = localStorage.getItem(`${currentUser?.uid}_points`);
+        if (savedPoints) {
+          setCurrentPoints(parseInt(savedPoints));
         }
         return;
       }
@@ -61,6 +59,12 @@ const PointsWalletPage = () => {
       if (data) {
         setCurrentPoints(data.balance);
         setCurrentCredits(data.credits || 0);
+        // Update localStorage for offline access
+        if (currentUser) {
+          localStorage.setItem(`${currentUser.uid}_points`, data.balance.toString());
+          localStorage.setItem(`${currentUser.uid}_level`, data.level.toString());
+          localStorage.setItem(`${currentUser.uid}_credits`, (data.credits || 0).toString());
+        }
       }
     } catch (error) {
       console.error('Error fetching points:', error);

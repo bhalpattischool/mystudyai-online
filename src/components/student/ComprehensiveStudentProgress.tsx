@@ -32,19 +32,19 @@ const ComprehensiveStudentProgress: React.FC<ComprehensiveStudentProgressProps> 
   
   useEffect(() => {
     if (currentUser) {
-      void loadComprehensiveData();
+      loadComprehensiveData();
     }
   }, [currentUser]);
 
-  const loadComprehensiveData = async () => {
+  const loadComprehensiveData = () => {
     if (!currentUser) return;
     
     setLoading(true);
     try {
       console.log('Loading comprehensive student progress data...');
       
-      const comprehensiveProgress = await ComprehensiveActivityTracker.getComprehensiveProgress(currentUser.uid);
-      const allActivities = await ComprehensiveActivityTracker.getUserActivities(currentUser.uid);
+      const comprehensiveProgress = ComprehensiveActivityTracker.getComprehensiveProgress(currentUser.uid);
+      const allActivities = ComprehensiveActivityTracker.getUserActivities(currentUser.uid);
       
       console.log('Comprehensive progress loaded:', {
         subjects: comprehensiveProgress.length,

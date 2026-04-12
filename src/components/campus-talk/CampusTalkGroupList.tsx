@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Plus, Users } from 'lucide-react';
@@ -35,16 +35,6 @@ interface Props {
   searchQuery: string;
 }
 
-interface GroupMembershipRow {
-  group_id: string;
-  role: string;
-}
-
-interface LastMessageRow {
-  text_content: string | null;
-  created_at: string | null;
-}
-
 const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
   const { currentUser } = useAuth();
   const [groups, setGroups] = useState<CampusGroup[]>([]);
@@ -52,12 +42,12 @@ const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<CampusGroup | null>(null);
 
-  const loadGroups = useCallback(async () => {
+  const loadGroups = async () => {
     if (!currentUser) return;
     try {
       // Get groups where user is member
       const { data: memberships } = await supabase
-        .from('campus_group_members')
+        .from('campus_group_members' as any)
         .select('group_id, role')
         .eq('user_uid', currentUser.uid);
 
@@ -67,39 +57,37 @@ const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
         return;
       }
 
-      const typedMemberships = memberships as GroupMembershipRow[];
-      const groupIds = typedMemberships.map((m) => m.group_id);
+      const groupIds = (memberships as any[]).map((m: any) => m.group_id);
       const roleMap: Record<string, string> = {};
-      typedMemberships.forEach((m) => { roleMap[m.group_id] = m.role; });
+      (memberships as any[]).forEach((m: any) => { roleMap[m.group_id] = m.role; });
 
       const { data: groupsData } = await supabase
-        .from('campus_groups')
+        .from('campus_groups' as any)
         .select('*')
         .in('id', groupIds);
 
       if (!groupsData) { setGroups([]); setLoading(false); return; }
 
       const enriched = await Promise.all(
-        groupsData.map(async (g) => {
+        (groupsData as any[]).map(async (g: any) => {
           const { count } = await supabase
-            .from('campus_group_members')
+            .from('campus_group_members' as any)
             .select('*', { count: 'exact', head: true })
             .eq('group_id', g.id);
 
           const { data: lastMsg } = await supabase
-            .from('campus_group_messages')
+            .from('campus_group_messages' as any)
             .select('text_content, message_type, created_at')
             .eq('group_id', g.id)
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();
-          const typedLastMsg = lastMsg as LastMessageRow | null;
 
           return {
             ...g,
             member_count: count || 0,
-            last_message: typedLastMsg?.text_content || 'No messages yet',
-            last_message_time: typedLastMsg?.created_at,
+            last_message: (lastMsg as any)?.text_content || 'No messages yet',
+            last_message_time: (lastMsg as any)?.created_at,
             my_role: roleMap[g.id] || 'member',
           };
         })
@@ -111,29 +99,27 @@ const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
         return tb - ta;
       });
 
-      setGroups(enriched as CampusGroup[]);
+      setGroups(enriched);
     } catch (err) {
       console.error('Error loading groups:', err);
     } finally {
       setLoading(false);
     }
-  }, [currentUser]);
+  };
 
   useEffect(() => {
-    if (currentUser) {
-      void loadGroups();
-    }
-  }, [currentUser, loadGroups]);
+    if (currentUser) loadGroups();
+  }, [currentUser]);
 
   useEffect(() => {
     if (!currentUser) return;
     const channel = supabase
       .channel('campus-group-updates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'campus_group_messages' }, () => { void loadGroups(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'campus_group_members' }, () => { void loadGroups(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'campus_group_messages' }, () => loadGroups())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'campus_group_members' }, () => loadGroups())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [currentUser, loadGroups]);
+  }, [currentUser]);
 
   const filtered = groups.filter(g =>
     !searchQuery || g.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -152,7 +138,7 @@ const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
       <div className="fixed inset-0 z-[60] bg-background">
         <CampusTalkGroupConversation
           group={selectedGroup}
-          onBack={() => { setSelectedGroup(null); void loadGroups(); }}
+          onBack={() => { setSelectedGroup(null); loadGroups(); }}
         />
       </div>
     );
@@ -163,7 +149,7 @@ const CampusTalkGroupList: React.FC<Props> = ({ searchQuery }) => {
       <div className="fixed inset-0 z-[60] bg-background">
         <CampusTalkCreateGroup
           onBack={() => setShowCreate(false)}
-          onCreated={(group) => { setShowCreate(false); setSelectedGroup(group); void loadGroups(); }}
+          onCreated={(group) => { setShowCreate(false); setSelectedGroup(group); loadGroups(); }}
         />
       </div>
     );
