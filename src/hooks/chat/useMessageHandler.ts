@@ -18,8 +18,7 @@ export const useMessageHandler = ({
 }: UseMessageHandlerProps) => {
   const handleSend = useCallback(
     (input: string, imageUrl?: string, skipAIResponse?: boolean, reasoningMode?: boolean) => {
-      const normalizedImageUrl = typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl : undefined;
-      sendMessage(input, normalizedImageUrl, skipAIResponse, reasoningMode);
+      sendMessage(input, imageUrl, skipAIResponse, reasoningMode);
       scrollToBottom();
     },
     [sendMessage, scrollToBottom]

@@ -21,7 +21,7 @@ export const useEnhancedChat = (chatId: string, onChatUpdated?: () => void) => {
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected');
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [lastSources, setLastSources] = useState<Array<{ title: string; url: string }>>([]);
-  const [agentStatus, setAgentStatus] = useState<{ status: string; text: string; tool?: string; provider?: string } | null>(null);
+  const [agentStatus, setAgentStatus] = useState<{ status: string; text: string } | null>(null);
   const [streamingContent, setStreamingContent] = useState<string>('');
   const { currentUser, messageLimitReached, setMessageLimitReached } = useAuth();
   const { prefetched, prefetchContext, resetPrefetch } = useContextPrefetch();
@@ -60,8 +60,7 @@ export const useEnhancedChat = (chatId: string, onChatUpdated?: () => void) => {
   };
 
   const enhancedSendMessage = useCallback(async (input: string, imageUrl?: string, skipAIResponse: boolean = false, reasoningMode: boolean = false) => {
-    const normalizedImageUrl = typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl : undefined;
-    if ((!input.trim() && !normalizedImageUrl) || isLoading || isResponding) return;
+    if ((!input.trim() && !imageUrl) || isLoading || isResponding) return;
 
     if (!currentUser && messages.filter(m => m.role === 'user').length >= GUEST_MESSAGE_LIMIT) {
       setMessageLimitReached(true);
@@ -77,20 +76,20 @@ export const useEnhancedChat = (chatId: string, onChatUpdated?: () => void) => {
       setStreamingContent('');
       setAgentStatus({ status: 'thinking', text: '🧠 सवाल समझ रहा हूँ...' });
 
-      const isBase64Image = normalizedImageUrl?.startsWith('data:image/');
-      const isBase64Pdf = normalizedImageUrl?.startsWith('data:application/pdf');
+      const isBase64Image = imageUrl?.startsWith('data:image/');
+      const isBase64Pdf = imageUrl?.startsWith('data:application/pdf');
       let messageContent = input.trim();
       let imageBase64: string | undefined;
 
-      if (isBase64Pdf && normalizedImageUrl) {
+      if (isBase64Pdf && imageUrl) {
         messageContent = `[PDF_ATTACHED] 📄 ${messageContent || 'इस PDF के बारे में बताओ'}`;
-        imageBase64 = normalizedImageUrl;
-      } else if (isBase64Image && normalizedImageUrl) {
+        imageBase64 = imageUrl;
+      } else if (isBase64Image && imageUrl) {
         const textPart = messageContent || 'इस image के बारे में बताओ';
-        messageContent = `[IMG_DATA:${normalizedImageUrl}]${textPart}`;
-        imageBase64 = normalizedImageUrl;
-      } else if (normalizedImageUrl) {
-        messageContent = messageContent ? `${messageContent}\n\n[Image: ${normalizedImageUrl}]` : `[Image: ${normalizedImageUrl}]`;
+        messageContent = `[IMG_DATA:${imageUrl}]${textPart}`;
+        imageBase64 = imageUrl;
+      } else if (imageUrl) {
+        messageContent = messageContent ? `${messageContent}\n\n[Image: ${imageUrl}]` : `[Image: ${imageUrl}]`;
       }
 
       const userMessage = await chatDB.addMessage(chatId, messageContent, 'user');
@@ -103,7 +102,7 @@ export const useEnhancedChat = (chatId: string, onChatUpdated?: () => void) => {
       if (onChatUpdated) onChatUpdated();
 
       if (skipAIResponse) {
-        const botContent = normalizedImageUrl ? `[IMG_DATA:${normalizedImageUrl}]✨ Image बन गई!` : '✨ Image generated!';
+        const botContent = imageUrl ? `[IMG_DATA:${imageUrl}]✨ Image बन गई!` : '✨ Image generated!';
         await chatDB.addMessage(chatId, botContent, 'bot');
         await loadMessages();
         setAgentStatus(null);
@@ -166,8 +165,8 @@ export const useEnhancedChat = (chatId: string, onChatUpdated?: () => void) => {
                   return updated;
                 });
               },
-              onStatus: (status, text, extra) => {
-                setAgentStatus({ status, text, tool: extra?.tool, provider: extra?.provider });
+              onStatus: (status, text) => {
+                setAgentStatus({ status, text });
                 if (status === 'done') setAgentStatus(null);
               },
               onToolsUsed: (tools) => {
