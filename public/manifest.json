@@ -1,8 +1,10 @@
 {
+  "id": "mystudyai.online",
   "name": "Study AI",
   "short_name": "Study AI",
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#ffffff",
   "theme_color": "#007bff",
   "description": "An AI-powered study assistant to help you learn better.",
@@ -10,12 +12,14 @@
     {
       "src": "images/study-ai-logo.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
       "src": "images/study-ai-logo.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
